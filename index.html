@@ -32,7 +32,7 @@ footer{padding:12px 16px 30px;font-size:11px;color:var(--muted);line-height:1.65
 <button class="primary" id="gps">📍 GPS 위치 켜기</button>
 <button id="reset">체크 초기화</button>
 </div>
-<div class="routebox" id="routeInfo"><b>다음 목적지: 1번 매장</b><small>GPS를 켜면 현재 위치에서 1번 매장까지 보행 도로 경로만 표시합니다. 방문 완료 체크 시 다음 매장으로 넘어갑니다.</small></div><div class="notice" id="status">GPS를 켜면 현재 위치에서 다음 매장까지 실제 보행 도로 경로를 계산합니다.</div>
+<div class="routebox" id="routeInfo"><b>다음 목적지: 1번 매장</b><small>GPS를 켜면 현재 위치에서 1번 매장까지 보행 도로 경로만 표시합니다. 방문 완료 체크 시 다음 매장으로 넘어갑니다.</small></div><div class="notice" id="status">GPS를 켜면 현재 위치에서 1번 매장까지 보행 도로 경로를 계산합니다.</div><div class="routebox" id="turns"><b>보행 안내</b><small>GPS를 켜면 다음 매장까지의 이동 안내가 표시됩니다.</small></div>
 <section><h2>토벌 매장 13곳</h2><div id="list"></div></section>
 <footer>
 <b>아이폰에서 꼭 확인하세요</b><br>
@@ -55,7 +55,7 @@ const shops=[
 ["호에마켓 홍대점","서울 마포구 와우산로29길 48-14","콜라보 에코백 · 피규어 키링 · 인어섬 굿즈"]
 ];
 const $=id=>document.getElementById(id);
-let completed=JSON.parse(localStorage.getItem("chiikawa_done_v2")||"[]"),watch=null,me=null,map=null,mePin=null,accuracyCircle=null,pins=[],routeLine=null,routeRequest=0,lastRouteOrigin=null,lastRouteTarget=-1;
+let completed=JSON.parse(localStorage.getItem("chiikawa_done_v2")||"[]"),watch=null,me=null,map=null,mePin=null,accuracyCircle=null,pins=[],routeLine=null,routeRequest=0,lastRouteOrigin=null,lastRouteTarget=-1,lastRouteAt=0,routeBusy=false;
 function routeUrl(i){return "#shop-"+i}
 function update(){
  $("count").textContent=completed.length+"/13";$("bar").style.width=(completed.length/13*100)+"%";
@@ -71,7 +71,7 @@ function render(){
  const b=document.createElement("b");b.textContent=s[0];const sm=document.createElement("small");sm.textContent=s[1]+" · 공략: "+s[2];
  d.append(b,sm);el.id="shop-"+i;
  const cb=document.createElement("input");cb.type="checkbox";cb.setAttribute("aria-label","방문 완료");cb.checked=completed.includes(i);
- cb.addEventListener("change",()=>{completed=cb.checked?[...completed,i]:completed.filter(x=>x!==i);localStorage.setItem("chiikawa_done_v2",JSON.stringify(completed));render();update();drawNextRoute()});
+ cb.addEventListener("change",()=>{completed=cb.checked?[...completed,i]:completed.filter(x=>x!==i);localStorage.setItem("chiikawa_done_v2",JSON.stringify(completed));render();update();drawNextRoute(true)});
  el.append(num,d,cb);$("list").append(el);
  });
  update();
@@ -85,24 +85,32 @@ function initMap(){
  $("status").textContent="지도 표시 완료. GPS를 켜면 현재 위치에서 1번 매장까지 보행 도로 경로를 표시합니다.";
 }
 
-async function drawNextRoute(){
+async function drawNextRoute(force=false){
  if(!map)return;
  const idx=shops.findIndex((s,i)=>!completed.includes(i));
- if(routeLine){map.removeLayer(routeLine);routeLine=null;}
- if(idx<0){$("routeInfo").innerHTML="<b>🎉 모든 매장 방문 완료!</b><small>토벌을 마쳤습니다.</small>";$("status").textContent="모든 매장을 방문했습니다.";return;}
- $("routeInfo").innerHTML="<b>다음 목적지: "+(idx+1)+"번 · "+shops[idx][0]+"</b><small>"+shops[idx][1]+"<br>현재 위치에서 이 매장까지 보행 도로를 따라 안내합니다.</small>";
- if(!me){$("status").textContent="GPS를 켜면 현재 위치에서 "+(idx+1)+"번 매장까지 도로 경로가 표시됩니다.";return;}
- const req=++routeRequest, dest=[[37.5557,126.9234],[37.5559,126.9238],[37.5562,126.9242],[37.5547,126.9230],[37.5541,126.9238],[37.5543,126.9245],[37.5539,126.9250],[37.5550,126.9244],[37.5553,126.9254],[37.5574,126.9241],[37.5572,126.9237],[37.5582,126.9220],[37.5545,126.9246]][idx];
- $("status").textContent=(idx+1)+"번 매장까지 보행 경로 계산 중…";
+ if(idx<0){if(routeLine){map.removeLayer(routeLine);routeLine=null;}$("routeInfo").innerHTML="<b>🎉 모든 매장 방문 완료!</b><small>토벌을 마쳤습니다.</small>";$("turns").innerHTML="<b>보행 안내</b><small>모든 목적지를 방문했습니다.</small>";$("status").textContent="모든 매장을 방문했습니다.";return;}
+ $("routeInfo").innerHTML="<b>다음 목적지: "+(idx+1)+"번 · "+shops[idx][0]+"</b><small>"+shops[idx][1]+"<br>현재 위치에서 이 매장까지 보행 도로 경로를 표시합니다. 완료 체크 전까지 다른 매장 경로는 표시하지 않습니다.</small>";
+ if(!me){$("status").textContent="GPS를 켜면 현재 위치에서 "+(idx+1)+"번 매장까지 보행 도로 경로가 표시됩니다.";return;}
+ const dest=[[37.5557,126.9234],[37.5559,126.9238],[37.5562,126.9242],[37.5547,126.9230],[37.5541,126.9238],[37.5543,126.9245],[37.5539,126.9250],[37.5550,126.9244],[37.5553,126.9254],[37.5574,126.9241],[37.5572,126.9237],[37.5582,126.9220],[37.5545,126.9246]][idx];
+ const moved=lastRouteOrigin?Math.hypot((me.lat-lastRouteOrigin.lat)*111000,(me.lng-lastRouteOrigin.lng)*85000):99999;
+ if(routeBusy || (!force && idx===lastRouteTarget && moved<70 && Date.now()-lastRouteAt<15000))return;
+ routeBusy=true;const req=++routeRequest;lastRouteAt=Date.now();lastRouteTarget=idx;lastRouteOrigin={lat:me.lat,lng:me.lng};
+ $("status").textContent=(idx+1)+"번 매장까지 실제 보행 도로 경로 계산 중…";
  try{
-  const url="https://routing.openstreetmap.de/routed-foot/route/v1/driving/"+me.lng+","+me.lat+";"+dest[1]+","+dest[0]+"?overview=full&geometries=geojson&steps=true";
-  const response=await fetch(url);if(!response.ok)throw new Error("경로 서버 응답 오류");const data=await response.json();
-  if(req!==routeRequest)return;if(!data.routes||!data.routes.length)throw new Error("보행 경로 없음");
+  // FOSSGIS foot profile: /routed-foot/route/v1/driving/ is the documented OSRM endpoint.
+  const url="https://routing.openstreetmap.de/routed-foot/route/v1/driving/"+me.lng+","+me.lat+";"+dest[1]+","+dest[0]+"?overview=full&geometries=geojson&steps=true&alternatives=false";
+  const response=await fetch(url,{cache:"no-store"});if(!response.ok)throw new Error("보행 경로 서버 HTTP "+response.status);const data=await response.json();
+  if(req!==routeRequest)return;if(data.code!=="Ok"||!data.routes||!data.routes.length)throw new Error(data.message||"보행 경로 없음");
   const r=data.routes[0],line=r.geometry.coordinates.map(c=>[c[1],c[0]]);
-  routeLine=L.polyline(line,{color:"#e34f87",weight:6,opacity:.92,lineCap:"round",lineJoin:"round"}).addTo(map);
-  map.fitBounds(routeLine.getBounds().pad(.18),{animate:true});
-  $("status").textContent="🚶 "+(idx+1)+"번 목적지 보행 경로 · 약 "+(r.distance>=1000?(r.distance/1000).toFixed(1)+"km":Math.round(r.distance)+"m")+" · 예상 "+Math.max(1,Math.round(r.duration/60))+"분. 방문 완료를 체크하면 다음 목적지 경로로 바뀝니다.";
- }catch(err){if(req!==routeRequest)return;$("status").textContent="보행 경로를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 GPS를 다시 켜주세요. ("+err.message+")";}
+  const newLine=L.polyline(line,{color:"#e34f87",weight:7,opacity:.95,lineCap:"round",lineJoin:"round"}).addTo(map);
+  if(routeLine)map.removeLayer(routeLine);routeLine=newLine;
+  // Keep current-position follow while fitting the complete route once.
+  map.fitBounds(routeLine.getBounds().pad(.2),{animate:true});
+  const steps=(r.legs||[]).flatMap(leg=>leg.steps||[]).filter(st=>st.maneuver&&st.maneuver.type!=="arrive").slice(0,8).map((st,i)=>{const m=st.maneuver||{};let t=st.name||"계속 이동";if(m.type==="turn")t=(m.modifier||"")+" 방향으로 회전"+(st.name?" · "+st.name:"");else if(m.type==="new name")t="이어서 "+(st.name||"도로")+"로 이동";else if(m.type==="depart")t=(st.name||"출발")+"에서 시작";return (i+1)+". "+t;});
+  $("turns").innerHTML="<b>🚶 보행 안내</b><small>"+(steps.length?steps.join("<br>"):"경로선을 따라 다음 매장으로 이동하세요.")+"</small>";
+  $("status").textContent="🚶 "+(idx+1)+"번 매장까지 도로 경로 · 약 "+(r.distance>=1000?(r.distance/1000).toFixed(1)+"km":Math.round(r.distance)+"m")+" · 약 "+Math.max(1,Math.round(r.duration/60))+"분. 방문 완료 체크 시 다음 매장 경로만 표시됩니다.";
+ }catch(err){if(req!==routeRequest)return;$("turns").innerHTML="<b>보행 안내</b><small>도로 경로 서버에서 응답을 받지 못했습니다. GPS 위치는 표시되지만 경로선은 표시되지 않습니다.</small>";$("status").textContent="보행 도로 경로 실패: "+err.message+". 잠시 후 GPS 버튼을 껐다가 다시 켜주세요.";}
+ finally{if(req===routeRequest)routeBusy=false;}
 }
 $("gps").addEventListener("click",()=>{
  if(!navigator.geolocation){$("status").textContent="이 브라우저에서 GPS를 사용할 수 없습니다. Safari에서 열어주세요.";return}
@@ -110,13 +118,13 @@ $("gps").addEventListener("click",()=>{
  $("status").textContent="GPS 위치 확인 중… 위치 권한을 허용해 주세요.";
  watch=navigator.geolocation.watchPosition(p=>{
  const old=me;me={lat:p.coords.latitude,lng:p.coords.longitude};
- if(map){const ll=[me.lat,me.lng];if(!mePin)mePin=L.circleMarker(ll,{radius:9,color:"#fff",weight:3,fillColor:"#1677ff",fillOpacity:1}).addTo(map).bindPopup("현재 위치");else mePin.setLatLng(ll);if(!accuracyCircle)accuracyCircle=L.circle(ll,{radius:p.coords.accuracy,color:"#1677ff",weight:1,fillOpacity:.08}).addTo(map);else accuracyCircle.setLatLng(ll).setRadius(p.coords.accuracy);map.setView(ll,17,{animate:true});}
- if(!old || Math.hypot((me.lat-old.lat)*111000,(me.lng-old.lng)*85000)>35 || lastRouteTarget!==shops.findIndex((s,i)=>!completed.includes(i))){lastRouteOrigin=me;lastRouteTarget=shops.findIndex((s,i)=>!completed.includes(i));drawNextRoute();}
+ if(map){const ll=[me.lat,me.lng];if(!mePin)mePin=L.circleMarker(ll,{radius:9,color:"#fff",weight:3,fillColor:"#1677ff",fillOpacity:1}).addTo(map).bindPopup("현재 위치");else mePin.setLatLng(ll);if(!accuracyCircle)accuracyCircle=L.circle(ll,{radius:p.coords.accuracy,color:"#1677ff",weight:1,fillOpacity:.08}).addTo(map);else accuracyCircle.setLatLng(ll).setRadius(p.coords.accuracy);if(!routeLine)map.setView(ll,17,{animate:true});else map.panTo(ll,{animate:true,duration:.35});}
+ const targetNow=shops.findIndex((s,i)=>!completed.includes(i));const movedFromRoute=lastRouteOrigin?Math.hypot((me.lat-lastRouteOrigin.lat)*111000,(me.lng-lastRouteOrigin.lng)*85000):99999;if(targetNow!==lastRouteTarget || movedFromRoute>70 || !routeLine)drawNextRoute(targetNow!==lastRouteTarget || !routeLine);
  if(!routeLine)$("status").textContent="GPS 추적 중 · 현재 위치 확인됨. 다음 매장 보행 경로를 계산합니다.";
  $("gps").textContent="GPS 추적 끄기";update();
  },e=>{$("status").textContent="GPS 오류: "+({1:"위치 권한을 허용하세요. iPhone 설정 > 개인정보 보호 및 보안 > 위치 서비스도 확인하세요.",2:"위치를 확인할 수 없습니다.",3:"위치 확인 시간이 초과됐습니다."}[e.code]||e.message);if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;}$("gps").textContent="📍 GPS 위치 켜기";},{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
 });
-$("reset").addEventListener("click",()=>{if(confirm("방문 체크를 모두 초기화할까요?")){completed=[];localStorage.removeItem("chiikawa_done_v2");render();drawNextRoute()}});
+$("reset").addEventListener("click",()=>{if(confirm("방문 체크를 모두 초기화할까요?")){completed=[];localStorage.removeItem("chiikawa_done_v2");render();drawNextRoute(true)}});
 render();
 </script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="initMap()" onerror="initMap()"></script>
