@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fff1f6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>홍대 치이카와 토벌 지도</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--pink:#f47fa5;--ink:#352c32;--muted:#786e74;--line:#f0dce4;--green:#16875e}
+*{box-sizing:border-box}body{margin:0;background:#fff9fb;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+header{padding:16px;background:linear-gradient(135deg,#ffe1ec,#fff4d8)}h1{font-size:21px;margin:0 0 5px}header p{font-size:12px;margin:0;color:#765e69}
+main{max-width:780px;margin:auto}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 12px}.stat{background:white;border:1px solid var(--line);border-radius:13px;padding:10px;text-align:center}.stat b{display:block;font-size:18px}.stat small{font-size:11px;color:var(--muted)}
+.progress{height:8px;background:#f0e3e8;border-radius:8px;margin:0 14px 10px;overflow:hidden}.bar{height:100%;width:0;background:var(--green);transition:width .2s}
+#map{height:48vh;min-height:330px;margin:0 12px;border:1px solid var(--line);border-radius:14px;z-index:1;background:#f6edf1}
+.controls{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:11px;padding:11px 13px;background:#ffe0ea;color:#693b4e;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}
+button.primary,.btn.primary{background:var(--pink);color:white}
+.status{margin:0 12px 10px;padding:11px;border:1px solid var(--line);border-radius:12px;background:white;color:#655b61;font-size:12px;line-height:1.5}
+section{padding:2px 12px 20px}h2{font-size:17px;margin:14px 2px 8px}.shop{display:flex;gap:10px;padding:12px;background:white;border:1px solid var(--line);border-radius:13px;margin:8px 0;align-items:flex-start}.shop.done{opacity:.58}.num{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;background:#ffe1eb;color:#98425e;border-radius:50%;font-weight:800}.shop.done .num{background:#d8f2e6;color:#08734b}.details{flex:1;min-width:0}.details b{font-size:14px}.details small{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin-top:4px}.shop input{width:20px;height:20px;accent-color:var(--green);margin:3px 0 0}.links{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.links a{font-size:11px;padding:8px 9px}
+footer{padding:12px 16px 30px;font-size:11px;color:var(--muted);line-height:1.6}
+.leaflet-popup-content{font-size:13px;line-height:1.5}
+</style>
+</head>
+<body><main>
+<header><h1>🐰 홍대 치이카와 토벌 지도</h1><p>어린이 동반 · 매장 13곳 · GPS 실시간 위치 · 방문 체크</p></header>
+<div class="stats"><div class="stat"><b id="count">0/13</b><small>방문 완료</small></div><div class="stat"><b id="distance">지도 계산 중</b><small>경로 거리</small></div><div class="stat"><b id="next">1번</b><small>다음 매장</small></div></div>
+<div class="progress"><div class="bar" id="bar"></div></div>
+<div id="map" aria-label="홍대 치이카와 매장 지도"></div>
+<div class="controls">
+<button class="primary" id="gps">📍 GPS 켜기</button>
+<a class="btn primary" id="nextRoute" target="_blank" rel="noopener">➡️ 다음 매장 도보 길찾기</a>
+<button id="fit">🗺️ 전체 매장 보기</button>
+<button id="reset">체크 초기화</button>
+</div>
+<div class="status" id="status" role="status" aria-live="polite">지도와 매장 위치를 불러오는 중입니다. GPS는 버튼을 눌러 직접 켜세요.</div>
+<section><h2>토벌 매장 13곳</h2><div id="list"></div></section>
+<footer>
+• 핀은 주소를 지도 서비스에서 검색해 얻은 위치입니다. 건물 내 정확한 층·입구는 현장에서 확인하세요.<br>
+• 개별 도보 길찾기는 Google 지도로 연결됩니다. 지도·GPS에는 인터넷과 Safari 위치 권한이 필요합니다.<br>
+• GPS 위치는 이 브라우저 안에서 현재 위치 표시 및 길찾기 출발점에만 사용합니다. 방문 체크는 이 기기의 브라우저 저장공간에 저장됩니다.<br>
+• 매장 입점·영업 여부 및 치이카와 재고는 변동될 수 있으니 방문 전 확인하세요.
+</footer></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const shops=[
+{name:"원피규어 홍대점",address:"서울 마포구 홍익로6길 14",task:"봉제인형 · 인어섬 마스코트 · 오쵸코"},
+{name:"브라더굿즈 가챠샵 홍대입구역점",address:"서울 마포구 홍익로6길 30",task:"치이카와 가챠 · 키링"},
+{name:"더쿠 홍대입구점",address:"서울 마포구 홍익로6길 38",task:"오쵸코 · 미니 피규어 · 쿠지"},
+{name:"가챠오션 홍대점",address:"서울 마포구 어울마당로 134",task:"인어섬 마스코트 · 파우치 · 타월"},
+{name:"더꼬꼬굿즈 홍대점",address:"서울 마포구 와우산로27길 68",task:"인어섬 마스코트 · 연결 마스코트"},
+{name:"제이에스스토어 홍대점",address:"서울 마포구 와우산로29길 48-24",task:"오쵸코 3탄 · 씰 · 가챠"},
+{name:"쿠지뽑고가냥 2호점",address:"서울 마포구 와우산로29길 56",task:"쿠지 · 봉제인형 · 라이트"},
+{name:"시로상점 홍대점",address:"서울 마포구 와우산로29길 14-12",task:"가챠 · 트레이딩 굿즈"},
+{name:"시로가챠 홍대점",address:"서울 마포구 와우산로33길 23",task:"치이카와 가챠 취급 여부 확인"},
+{name:"도레미랜드 홍대본점",address:"서울 마포구 신촌로4길 22-14",task:"인어섬 피규어 · 달력 · 스티커"},
+{name:"쿄우마가챠샵 LC타워점",address:"서울 마포구 양화로 186",task:"저금통 · 리본 거울 키링 · 아크릴 키홀더"},
+{name:"츄플레이 홍대점",address:"서울 마포구 월드컵북로2길 93",task:"가챠 · 마스코트"},
+{name:"호에마켓 홍대점",address:"서울 마포구 와우산로29길 48-14",task:"콜라보 에코백 · 피규어 키링 · 인어섬 굿즈"}
+];
+const start={name:"홍대입구역 7번 출구",address:"서울 마포구 양화로 160"};
+const $=id=>document.getElementById(id);
+let map,markers=[],coords=[],userPosition=null,userMarker=null,watchId=null,completed=[];
+try{completed=JSON.parse(localStorage.getItem("chiikawa-pages-done")||"[]")}catch(e){completed=[]}
+function googleSearch(address){return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(address)}
+function directions(i){
+ const dest=encodeURIComponent(shops[i].name+" "+shops[i].address);
+ let url="https://www.google.com/maps/dir/?api=1&destination="+dest+"&travelmode=walking";
+ if(userPosition)url+="&origin="+userPosition.lat+","+userPosition.lng;
+ return url;
+}
+function update(){
+ $("count").textContent=completed.length+"/"+shops.length;
+ $("bar").style.width=(completed.length/shops.length*100)+"%";
+ const i=shops.findIndex((s,n)=>!completed.includes(n));
+ $("next").textContent=i<0?"완료":(i+1)+"번";
+ $("nextRoute").textContent=i<0?"🎉 토벌 완료":"➡️ "+(i+1)+"번 도보 길찾기";
+ $("nextRoute").href=i<0?googleSearch("홍대 치이카와 굿즈샵"):directions(i);
+ document.querySelectorAll(".shop").forEach((el,n)=>{el.classList.toggle("done",completed.includes(n));el.querySelector("input").checked=completed.includes(n)});
+}
+function renderList(){
+ const root=$("list");root.replaceChildren();
+ shops.forEach((s,i)=>{
+  const el=document.createElement("article");el.className="shop"+(completed.includes(i)?" done":"");
+  const no=document.createElement("div");no.className="num";no.textContent=i+1;
+  const detail=document.createElement("div");detail.className="details";
+  const title=document.createElement("b");title.textContent=s.name;
+  const sub=document.createElement("small");sub.textContent=s.address+" · 공략: "+s.task;
+  const actions=document.createElement("div");actions.className="links";
+  const mapLink=document.createElement("a");mapLink.className="btn";mapLink.href=googleSearch(s.name+" "+s.address);mapLink.target="_blank";mapLink.rel="noopener";mapLink.textContent="📍 지도";
+  const route=document.createElement("a");route.className="btn primary";route.href=directions(i);route.target="_blank";route.rel="noopener";route.textContent="🚶 도보 길찾기";
+  actions.append(mapLink,route);detail.append(title,sub,actions);
+  const cb=document.createElement("input");cb.type="checkbox";cb.setAttribute("aria-label",s.name+" 방문 완료");cb.checked=completed.includes(i);
+  cb.addEventListener("change",()=>{completed=cb.checked?[...completed,i]:completed.filter(x=>x!==i);localStorage.setItem("chiikawa-pages-done",JSON.stringify(completed));renderList();update()});
+  el.append(no,detail,cb);root.append(el);
+ });
+ update();
+}
+async function geocode(query){
+ const u="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=대한민국&q="+encodeURIComponent(query);
+ const response=await fetch(u,{headers:{"Accept-Language":"ko"}});
+ if(!response.ok)throw new Error("주소 검색 서버 응답 오류");
+ const data=await response.json();if(!data.length)throw new Error("주소 결과 없음");
+ return [Number(data[0].lat),Number(data[0].lon)];
+}
+async function loadLocations(){
+ const status=$("status");let good=[];
+ const targets=[start,...shops];
+ for(let i=0;i<targets.length;i++){
+  try{
+   const point=await geocode(targets[i].address);
+   if(i===0){L.marker(point).addTo(map).bindPopup("출발: "+start.name)}
+   else{
+    coords[i-1]=point;
+    const marker=L.marker(point).addTo(map).bindPopup("<b>"+(i)+". "+shops[i-1].name+"</b><br>"+shops[i-1].address+"<br><a target='_blank' rel='noopener' href='"+directions(i-1)+"'>도보 길찾기</a>");
+    markers[i-1]=marker;good.push(point);
+   }
+  }catch(e){console.warn(targets[i].name,e)}
+  await new Promise(resolve=>setTimeout(resolve,1050));
+ }
+ if(good.length){
+  const bounds=L.latLngBounds(good);map.fitBounds(bounds.pad(.12));
+  const all=[...good];if(coords.filter(Boolean).length>1)L.polyline(all,{color:"#ef79a0",weight:4,dashArray:"6 7",opacity:.8}).addTo(map);
+  $("distance").textContent="위치 "+good.length+"/13";
+  status.textContent="매장 위치 표시 완료: "+good.length+"곳. 핀을 눌러 매장 정보를 확인하세요.";
+ }else{
+  $("distance").textContent="미확인";
+  status.textContent="주소 위치를 지도에서 불러오지 못했습니다. 아래 매장별 Google 지도 링크를 이용하세요.";
+ }
+}
+function init(){
+ if(!window.L){$("status").textContent="지도 라이브러리 로딩 실패. 인터넷 연결 또는 콘텐츠 차단 설정을 확인하세요. 아래 매장별 지도 링크는 이용할 수 있습니다.";return}
+ map=L.map("map",{zoomControl:true}).setView([37.5563,126.9237],16);
+ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+ loadLocations();
+}
+$("gps").addEventListener("click",()=>{
+ if(!navigator.geolocation){$("status").textContent="이 브라우저는 GPS를 지원하지 않습니다. Safari HTTPS 페이지에서 열어주세요.";return}
+ if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;$("gps").textContent="📍 GPS 켜기";$("status").textContent="GPS 추적을 중지했습니다.";return}
+ $("status").textContent="위치 권한을 요청하는 중입니다. 브라우저의 위치 허용을 선택하세요.";
+ watchId=navigator.geolocation.watchPosition(pos=>{
+  userPosition={lat:pos.coords.latitude,lng:pos.coords.longitude};
+  if(map){if(!userMarker)userMarker=L.circleMarker([userPosition.lat,userPosition.lng],{radius:9,color:"#fff",weight:3,fillColor:"#2687ff",fillOpacity:1}).addTo(map).bindPopup("현재 내 위치");else userMarker.setLatLng([userPosition.lat,userPosition.lng]);}
+  $("gps").textContent="GPS 끄기";$("status").textContent="GPS 연결됨 · 위치 정확도 약 "+Math.round(pos.coords.accuracy)+"m";
+  update();
+ },err=>{
+  const msg={1:"위치 권한이 거부됐습니다. iPhone 설정에서 Safari 위치 접근을 허용하세요.",2:"현재 위치를 확인할 수 없습니다.",3:"GPS 응답 시간이 초과됐습니다."};
+  $("status").textContent=msg[err.code]||err.message; if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}$("gps").textContent="📍 GPS 켜기";
+ },{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+});
+$("fit").addEventListener("click",()=>{const pts=coords.filter(Boolean);if(map&&pts.length)map.fitBounds(L.latLngBounds(pts).pad(.12));else if(map)map.setView([37.5563,126.9237],16)});
+$("reset").addEventListener("click",()=>{if(confirm("방문 체크를 모두 초기화할까요?")){completed=[];localStorage.removeItem("chiikawa-pages-done");renderList()}});
+renderList();init();
+</script>
+</body></html>
